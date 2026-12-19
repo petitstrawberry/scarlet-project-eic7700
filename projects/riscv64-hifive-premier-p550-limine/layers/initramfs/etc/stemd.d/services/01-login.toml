@@ -1,0 +1,9 @@
+# The console account database needs an ext2 root filesystem, which this board
+# has no storage driver for yet: the serial console runs a shell, not login.
+# Stem Daemon Configuration File
+# Services are launched in dependency order
+
+[service.login]
+exec = "/bin/sh"
+depends = []
+tty = "/dev/tty0"

@@ -1,0 +1,11 @@
+[package]
+name = "scarlet-driver-eic7700-fan"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-only"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+scarlet = { git = "https://github.com/petitstrawberry/Scarlet", rev = "876f6cc2b93b0f94094216a56ff108430679bcc4", package = "scarlet", default-features = false }

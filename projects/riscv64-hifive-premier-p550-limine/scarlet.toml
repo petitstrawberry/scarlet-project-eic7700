@@ -1,0 +1,19 @@
+schema_version = 2
+
+[project]
+name = "scarlet-riscv64-hifive-premier-p550-limine"
+
+[bsp]
+path = "bsp"
+package = "scarlet"
+
+[bsp.kernel]
+# The flake's scarlet input and the drivers must name this revision too.
+source = { git = "https://github.com/petitstrawberry/Scarlet", rev = "876f6cc2b93b0f94094216a56ff108430679bcc4" }
+# The P550 cores have no vector extension.
+features = { network = true, user-fpu = true, user-vector = false, hypervisor = true, limine = true, sync-debug = false }
+
+[modules]
+"scarlet-driver-dw-apb-uart" = { path = "../../drivers/uart/dw-apb-uart", enabled = true }
+"scarlet-driver-eic7700-crg" = { path = "../../drivers/clk/eic7700-crg", enabled = true }
+"scarlet-driver-eic7700-fan" = { path = "../../drivers/thermal/eic7700-fan", enabled = true }

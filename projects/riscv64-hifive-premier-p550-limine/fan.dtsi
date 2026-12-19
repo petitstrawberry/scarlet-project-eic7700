@@ -1,0 +1,66 @@
+/*
+ * The fan and what it needs, which Linux's tree for the board does not have
+ * yet. Clocks, resets and sensors follow Linux's bindings. The PWM and the fan
+ * follow SiFive's kernel, plus `thermal-sensors`.
+ */
+&{/soc} {
+	xtal24m: oscillator {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+	};
+
+	clk: clock-controller@51828000 {
+		compatible = "eswin,eic7700-clock";
+		reg = <0x0 0x51828000 0x0 0x300>;
+		clocks = <&xtal24m>;
+		#clock-cells = <1>;
+	};
+
+	reset: reset-controller@51828300 {
+		compatible = "eswin,eic7700-reset";
+		reg = <0x0 0x51828300 0x0 0x200>;
+		#reset-cells = <1>;
+	};
+
+	pwm0: pwm@50818000 {
+		compatible = "eswin,pwm-eswin";
+		reg = <0x0 0x50818000 0x0 0x4000>;
+		clocks = <&clk 242>;
+		resets = <&reset 136>;
+		#pwm-cells = <2>;
+	};
+
+	pvt0: sensor@50b00000 {
+		compatible = "eswin,eic7700-pvt";
+		reg = <0x0 0x50b00000 0x0 0x10000>;
+		clocks = <&clk 244>, <&clk 234>;
+		clock-names = "enable", "apb";
+		interrupts = <349>;
+		label = "pvt0";
+		resets = <&reset 111>;
+		#thermal-sensor-cells = <0>;
+	};
+
+	pvt1: sensor@52360000 {
+		compatible = "eswin,eic7700-pvt";
+		reg = <0x0 0x52360000 0x0 0x20000>;
+		clocks = <&clk 245>, <&clk 234>;
+		clock-names = "enable", "apb";
+		interrupts = <350>;
+		label = "pvt1";
+		resets = <&reset 112>;
+		#thermal-sensor-cells = <0>;
+	};
+
+	fan@50b50000 {
+		compatible = "eswin-fan-control";
+		reg = <0x0 0x50b50000 0x0 0x10000>;
+		clocks = <&clk 243>;
+		interrupts = <354>;
+		resets = <&reset 110>;
+		pwms = <&pwm0 0 100000>;
+		pulses-per-revolution = <2>;
+		thermal-sensors = <&pvt0>, <&pvt1>;
+	};
+};

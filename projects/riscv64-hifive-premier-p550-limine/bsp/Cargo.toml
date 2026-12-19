@@ -1,0 +1,12 @@
+[package]
+name = "riscv64-hifive-premier-p550-limine-project"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-only"
+
+[[bin]]
+name = "scarlet"
+path = "src/main.rs"
+
+[dependencies]
+scarlet_modules = { package = "scarlet-modules", path = "../.scarlet/scarlet-modules" }

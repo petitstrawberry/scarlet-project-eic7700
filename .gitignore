@@ -1,0 +1,14 @@
+.direnv/
+/result
+/result-*
+/.cache/
+target/
+/projects/*/bsp/target
+.scarlet/
+.scarlet-operation.lock
+*.img
+*.cpio
+*.ext2
+*.log
+screenlog.*
+.DS_Store
