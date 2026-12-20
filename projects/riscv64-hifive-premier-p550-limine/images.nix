@@ -1,6 +1,6 @@
 # The HiFive Premier P550 images, composed by scarlet-sdk's lib.mkImages
-# (nix/packages.nix). The system still runs from the initramfs: the ext2
-# rootfs goes into the image's second partition but is not mounted as root.
+# (nix/packages.nix). The root filesystem is the ext2 image in the disk's
+# second partition, which the SD driver exposes as mmcblk0p2.
 s: {
   rootfs = {
     format = "ext2";
@@ -29,7 +29,8 @@ s: {
   boot = {
     format = "limine-uefi";
     output = ".scarlet/images/esp-p550.img";
-    cmdline = "console=ttyS0";
+    # rootwait: init retries the mount until the SD partition is there.
+    cmdline = "console=ttyS0 root=/dev/mmcblk0p2 rootfstype=ext2 rootwait";
     # The device tree in ESWIN's U-Boot describes the UART as "synopsys,uart0" without
     # an interrupt, so Limine passes the kernel Linux's board device tree.
     dtb = "${s.packages.dtb}";

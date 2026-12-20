@@ -250,9 +250,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.192"
+version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "limine"
@@ -279,7 +279,6 @@ dependencies = [
 [[package]]
 name = "scarlet"
 version = "1.0.1"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=876f6cc2b93b0f94094216a56ff108430679bcc4#876f6cc2b93b0f94094216a56ff108430679bcc4"
 dependencies = [
  "aes",
  "ccm",
@@ -299,12 +298,10 @@ dependencies = [
 [[package]]
 name = "scarlet-abi"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=876f6cc2b93b0f94094216a56ff108430679bcc4#876f6cc2b93b0f94094216a56ff108430679bcc4"
 
 [[package]]
 name = "scarlet-dhcp"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=876f6cc2b93b0f94094216a56ff108430679bcc4#876f6cc2b93b0f94094216a56ff108430679bcc4"
 
 [[package]]
 name = "scarlet-driver-dw-apb-uart"

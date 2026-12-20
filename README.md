@@ -23,9 +23,11 @@ EIC7700 SoC (four SiFive P550 cores).
   - `usb/eic7700-dwc3`: the USB 3 controllers as xHCI hosts.
   - `phy/rtl8211f`: a placeholder for the Ethernet PHY.
 
-The system runs from the initramfs and keeps nothing across a reboot: the
-root filesystem on the SD card is not mounted yet. The serial console is a root
-shell without a login.
+The root filesystem is the ext2 partition on the SD card (`mmcblk0p2`), so
+what is written there stays across a reboot. `tools/devboot.py` writes the whole
+image again when the image changes, which resets that partition too; with
+`--no-write` it leaves the card as it is. The serial
+console is a root shell without a login.
 
 The hypervisor is enabled. `ushv /guests/hello.bin` runs a small guest that
 prints one line and exits.

@@ -3,8 +3,9 @@
 
 Keep an SD card in the board. When U-Boot starts, this stops its autoboot, has
 it fetch the image over TFTP, writes it to the SD card and resets. An image
-already written in this session is booted as it is. The rest of the time this is
-a plain console. Ctrl-T power-cycles the SoC through the board's management
+already written in this session is booted as it is. With --no-write it never
+writes the card, and U-Boot boots what the card has. The rest of the time this
+is a plain console. Ctrl-T power-cycles the SoC through the board's management
 controller, or turns it on if it is off, and Ctrl-] leaves.
 
 With --run it is a command instead: it runs a line in the board's shell, prints
@@ -377,6 +378,8 @@ class Console:
 
     def autoboot(self):
         self.recent = b""
+        if self.arguments.no_write:
+            return
         try:
             data = load_image(self.arguments.image)
         except (OSError, ValueError) as error:
@@ -544,6 +547,8 @@ def run_commands(arguments):
             value = getattr(arguments, name)
             if value:
                 command += [f"--{name.replace('_', '-')}", str(value)]
+        if arguments.no_write:
+            command.append("--no-write")
         helper = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL
         )
@@ -614,6 +619,11 @@ def main():
         help="switch the SoC's power, or show it, and end",
     )
     parser.add_argument("--reset", action="store_true", help="reset the board first")
+    parser.add_argument(
+        "--no-write",
+        action="store_true",
+        help="leave the SD card alone and let U-Boot boot what it has",
+    )
     parser.add_argument(
         "--run",
         action="append",

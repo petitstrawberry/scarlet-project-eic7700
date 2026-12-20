@@ -1,5 +1,5 @@
-# The console account database needs an ext2 root filesystem, which this board
-# has no storage driver for yet: the serial console runs a shell, not login.
+# The serial console runs a shell, not login: tools/devboot.py drives it
+# with --run and expects a shell prompt.
 # Stem Daemon Configuration File
 # Services are launched in dependency order
 
