@@ -27,11 +27,17 @@ use scarlet::{
 
 const XTAL_HZ: u64 = 24_000_000;
 const SPLL0_FOUT3_HZ: u64 = 400_000_000;
+const SPLL0_FOUT1_HZ: u64 = 1_600_000_000;
+const SPLL2_FOUT3_HZ: u64 = 416_000_000;
 
 const LSP_CLK_EN0: usize = 0x200;
 const LSP_CLK_EN1: usize = 0x204;
 const SYSCFG_CLK_CTRL: usize = 0x20c;
 const SYSCFG_CLK_SEL_XTAL: u32 = 1 << 0;
+const HSP_ACLK_CTRL: usize = 0x148;
+const HSP_CFG_CTRL: usize = 0x14c;
+const ETH0_CTRL: usize = 0x158;
+const MSHC1_CTRL: usize = 0x164;
 
 #[derive(Clone, Copy)]
 enum Rate {
@@ -39,6 +45,12 @@ enum Rate {
     SysCfg,
     /// The crystal over 20.
     Pvt,
+    /// The HSP bus clock, divided out of SPLL0 fout1.
+    Hsp,
+    /// The SD host's core clock, divided out of SPLL2 fout3.
+    Sd,
+    /// The Ethernet transmit clock. 200 MHz until the divider is modelled.
+    Eth,
 }
 
 struct GateInfo {
@@ -65,6 +77,10 @@ const GATES: &[GateInfo] = &[
     gate(243, "lsp-fan-pclk", LSP_CLK_EN0, 0, Rate::SysCfg),
     gate(244, "pvt0-clk", LSP_CLK_EN1, 16, Rate::Pvt),
     gate(245, "pvt1-clk", LSP_CLK_EN1, 17, Rate::Pvt),
+    gate(171, "hsp-cfg-clk", HSP_CFG_CTRL, 31, Rate::SysCfg),
+    gate(186, "hsp-aclk", HSP_ACLK_CTRL, 31, Rate::Hsp),
+    gate(191, "sd-core-clk", MSHC1_CTRL, 16, Rate::Sd),
+    gate(193, "eth0-core-clk", ETH0_CTRL, 0, Rate::Eth),
 ];
 
 /// A register block whose words several lines share.
@@ -130,6 +146,18 @@ impl Clk for Gate {
                     SPLL0_FOUT3_HZ / u64::from((control >> 4 & 7).max(2))
                 }
             }
+            Rate::Hsp => {
+                // Field at bits 7:4, divide by two at the least.
+                let control = self.block.read(HSP_ACLK_CTRL);
+                SPLL0_FOUT1_HZ / u64::from(((control >> 4) & 0xf).max(2))
+            }
+            Rate::Sd => {
+                // One-based divider at bits 15:4; zero means one here.
+                let control = self.block.read(MSHC1_CTRL);
+                let divider = u64::from((control >> 4) & 0xfff).max(1);
+                SPLL2_FOUT3_HZ / divider
+            }
+            Rate::Eth => 200_000_000,
         }
     }
 }
@@ -162,6 +190,14 @@ const RESETS: &[(u32, usize, u32)] = &[
     (111, 11, 0), // PVT 0
     (112, 11, 1), // PVT 1
     (136, 15, 0), // PWM
+    (70, 7, 1),   // HSP configuration
+    (73, 7, 4),   // SD 0 PHY
+    (76, 7, 7),   // SD 0 transfer
+    (84, 7, 15),  // USB 0
+    (85, 7, 16),  // USB 1
+    (87, 7, 18),  // SD 0 core
+    (91, 7, 22),  // SD 0 bus
+    (95, 7, 26),  // Ethernet 0
 ];
 
 const RESET_REGISTERS: usize = 0x100;

@@ -20,6 +20,13 @@ let
   projectDir = "/projects/${project}";
 
   scarletGit = "https://github.com/petitstrawberry/Scarlet";
+  # Keeps the fan's temperature samples off the console. Drop the patch once
+  # the pinned Scarlet has the change.
+  kernelSource = pkgs.applyPatches {
+    name = "scarlet-source";
+    src = scarlet;
+    patches = [ ./quiet-thermal-samples.patch ./ccache-dma-maintenance.patch ];
+  };
   # The kernel and the userspace must come from one Scarlet.
   kernelRev = (lib.importTOML (root + "${projectDir}/scarlet.toml")).bsp.kernel.source.rev or null;
   kernel =
@@ -41,7 +48,7 @@ let
         inherit pkgs;
         name = "scarlet-kernel-p550";
         lockFile = cargoLock;
-        hash = "sha256-lJTi1vg9fJQP87g8SX231OBD1gtPiBA1wwPaRbt7C/c=";
+        hash = "sha256-+N0GRMqw4ijyuLtSlFCtVAijE9Txsv4t14DKVjrT8ZM=";
       };
       # The kernel is bound to the Scarlet input by path while the drivers
       # name it by Git revision; without this Cargo would build both.
@@ -50,8 +57,8 @@ let
         cat >> $out <<EOF
 
         [patch."${scarletGit}"]
-        scarlet = { path = "${scarlet}/kernel" }
-        scarlet-abi = { path = "${scarlet}/user/lib/scarlet-abi" }
+        scarlet = { path = "${kernelSource}/kernel" }
+        scarlet-abi = { path = "${kernelSource}/user/lib/scarlet-abi" }
         EOF
       '';
     in
@@ -60,7 +67,7 @@ let
       name = "scarlet-kernel-p550";
       project = "${src}${projectDir}";
       target = "${scarlet}/kernel/targets/riscv64gc-unknown-none-elf.json";
-      bindings."git:${scarletGit}#rev:${scarlet.rev}" = scarlet.outPath;
+      bindings."git:${scarletGit}#rev:${scarlet.rev}" = "${kernelSource}";
     };
 
   # Linux's device tree for the board, from one mainline revision.
@@ -83,7 +90,7 @@ let
       sed -i 's|^\(\s*\)riscv,isa-base = .*|&\n\1riscv,isa = "rv64imafdch_zicsr_zifencei_zba_zbb_sscofpmf";|' eic7700.dtsi
       # The board file's one preprocessor directive, in dtc's own syntax.
       sed 's|^#include "\(.*\)"|/include/ "\1"|' ${board} > board.dts
-      cat ${root + "${projectDir}/fan.dtsi"} >> board.dts
+      cat ${root + "${projectDir}/board.dtsi"} >> board.dts
       dtc -I dts -O dtb -o $out board.dts
     '';
 

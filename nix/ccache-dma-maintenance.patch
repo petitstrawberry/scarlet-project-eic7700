@@ -1,0 +1,194 @@
+diff --git a/kernel/src/arch/riscv/mod.rs b/kernel/src/arch/riscv/mod.rs
+index 7273838b4..ab01daf57 100644
+--- a/kernel/src/arch/riscv/mod.rs
++++ b/kernel/src/arch/riscv/mod.rs
+@@ -137,47 +137,83 @@ pub fn sync_icache_for_execution(start_vaddr: usize, len: usize) {
+ 
+ /// Clean D-cache to Point of Coherency (PoC) for the given virtual address range.
+ ///
+-/// RISC-V targets supported by Scarlet currently do not require explicit data
+-/// cache maintenance for coherent DMA, so this is a no-op API counterpart to
+-/// AArch64.
+-///
+-/// # Arguments
++/// RISC-V has no standard cache operation. A board whose caches are kept
++/// coherent by a composable cache controller registers it with
++/// [`register_ccache`]; until then this does nothing, as it did before.
+ ///
+ /// * `start_vaddr` - Kernel virtual address at the start of the range.
+ /// * `len` - Number of bytes to clean.
+ pub fn clean_dcache_to_poc_range(start_vaddr: usize, len: usize) {
+-    let _ = start_vaddr;
+-    let _ = len;
++    flush_range(start_vaddr, len);
+ }
+ 
+ /// Clean and invalidate D-cache to Point of Coherency (PoC) for the given virtual address range.
+ ///
+-/// RISC-V targets supported by Scarlet currently do not require explicit data
+-/// cache maintenance for coherent DMA, so this is a no-op API counterpart to
+-/// AArch64.
+-///
+-/// # Arguments
+-///
+ /// * `start_vaddr` - Kernel virtual address at the start of the range.
+ /// * `len` - Number of bytes to clean and invalidate.
+ pub fn clean_invalidate_dcache_to_poc_range(start_vaddr: usize, len: usize) {
+-    let _ = start_vaddr;
+-    let _ = len;
++    flush_range(start_vaddr, len);
+ }
+ 
+ /// Invalidate D-cache to Point of Coherency (PoC) for the given virtual address range.
+ ///
+-/// RISC-V targets supported by Scarlet currently do not require explicit data
+-/// cache maintenance for coherent DMA, so this is a no-op API counterpart to
+-/// AArch64.
+-///
+-/// # Arguments
+-///
+ /// * `start_vaddr` - Kernel virtual address at the start of the range.
+ /// * `len` - Number of bytes to invalidate.
+ pub fn invalidate_dcache_to_poc_range(start_vaddr: usize, len: usize) {
+-    let _ = start_vaddr;
+-    let _ = len;
++    flush_range(start_vaddr, len);
++}
++
++/// A composable cache controller found in the device tree, SiFive CCache
++/// compatible. Linux flushes through it because the architecture offers no
++/// cache operation; without it a device reads whatever a cache line still
++/// holds. Its Flush64 register writes back and invalidates, which is more
++/// than a clean or an invalidate alone needs, and both are safe here.
++struct CCache {
++    /// Virtual address of the Flush64 register, once registered.
++    flush64: AtomicUsize,
++    /// Cache line size in bytes.
++    line_size: AtomicUsize,
++}
++
++static CCACHE: CCache = CCache {
++    flush64: AtomicUsize::new(0),
++    line_size: AtomicUsize::new(64),
++};
++
++/// Register the controller. `base` is its physical address, `register` the
++/// offset of Flush64 within it, and `line_size` its cache line size.
++pub fn register_ccache_flush(base: u64, register: usize, line_size: usize) {
++    if !line_size.is_power_of_two() {
++        return;
++    }
++    let Ok(mapping) = crate::vm::ioremap(base, register + 8) else {
++        return;
++    };
++    CCACHE.line_size.store(line_size, Ordering::Release);
++    CCACHE.flush64.store(mapping + register, Ordering::Release);
++}
++
++fn flush_range(start_vaddr: usize, len: usize) {
++    if len == 0 {
++        return;
++    }
++    let flush64 = CCACHE.flush64.load(Ordering::Acquire);
++    if flush64 == 0 {
++        return;
++    }
++    let line_size = CCACHE.line_size.load(Ordering::Acquire) as u64;
++    let start = crate::vm::addr::virt_to_phys(start_vaddr) & !(line_size - 1);
++    let end = start.saturating_add(len as u64 + line_size - 1);
++    // Earlier accesses land before the flush, later ones after it.
++    unsafe { asm!("fence rw, rw", options(nostack)) };
++    let mut address = start;
++    while address < end {
++        // SAFETY: `register_ccache` checked the register is mapped and
++        // writable, and never removes the mapping.
++        unsafe { core::ptr::write_volatile(flush64 as *mut u64, address) };
++        address += line_size;
++    }
++    unsafe { asm!("fence rw, rw", options(nostack)) };
+ }
+ 
+ /// Per-CPU initialization for secondary CPUs.
+@@ -714,7 +750,7 @@ pub fn send_reschedule_ipi(target_cpu: usize) -> bool {
+ #[inline(always)]
+ pub fn mb() {
+     unsafe {
+-        asm!("fence rw, rw", options(nostack));
++        unsafe { asm!("fence rw, rw", options(nostack)) };
+     }
+ }
+ 
+diff --git a/kernel/src/device/manager.rs b/kernel/src/device/manager.rs
+index 396003387..eb73b5288 100644
+--- a/kernel/src/device/manager.rs
++++ b/kernel/src/device/manager.rs
+@@ -3082,6 +3082,8 @@ impl DeviceManager {
+         }
+         let fdt = fdt.unwrap();
+ 
++        self.register_cache_controllers(fdt);
++
+         let priority_list = priorities.unwrap_or(DriverPriority::all());
+ 
+         // Process each priority level separately to reduce stack depth
+@@ -3093,6 +3095,60 @@ impl DeviceManager {
+         self.retry_deferred_devices(DriverPriority::Late);
+     }
+ 
++    /// Register every composable cache controller the firmware describes.
++    ///
++    /// DMA needs this before the first descriptor is written, so it runs ahead
++    /// of probing rather than as a driver. A controller that cannot be
++    /// registered is ignored: the range operations stay as they were.
++    fn register_cache_controllers(&self, fdt: &fdt::Fdt) {
++        #[cfg(not(any(target_arch = "riscv32", target_arch = "riscv64")))]
++        {
++            let _ = fdt;
++        }
++        #[cfg(any(target_arch = "riscv32", target_arch = "riscv64"))]
++        {
++            for node in self.cache_controller_nodes(fdt) {
++                let mut regions = node.raw_reg().into_iter().flatten();
++                let Some(region) = regions
++                    .next()
++                    .and_then(|region| Self::mem_resource_from_region(region))
++                else {
++                    continue;
++                };
++                let line_size =
++                    Self::get_u32_prop(&node, "cache-block-size").unwrap_or(64) as usize;
++                crate::arch::register_ccache_flush(region.start, 0x200, line_size);
++            }
++        }
++    }
++
++    #[cfg(any(target_arch = "riscv32", target_arch = "riscv64"))]
++    fn cache_controller_nodes<'a, 'b>(
++        &self,
++        fdt: &'b fdt::Fdt<'a>,
++    ) -> alloc::vec::Vec<fdt::node::FdtNode<'b, 'a>> {
++        fn visit<'a, 'b>(
++            node: fdt::node::FdtNode<'b, 'a>,
++            found: &mut alloc::vec::Vec<fdt::node::FdtNode<'b, 'a>>,
++        ) {
++            let cache = node
++                .compatible()
++                .is_some_and(|list| list.all().any(|compatible| compatible == "sifive,ccache0"));
++            if cache {
++                found.push(node);
++            }
++            for child in node.children() {
++                visit(child, found);
++            }
++        }
++
++        let mut found = alloc::vec::Vec::new();
++        if let Some(root) = fdt.find_node("/") {
++            visit(root, &mut found);
++        }
++        found
++    }
++
+     /// Process devices for a single priority level - reduces stack nesting
+     fn process_priority_level(&self, fdt: &fdt::Fdt, priority: DriverPriority) {
+         println!(

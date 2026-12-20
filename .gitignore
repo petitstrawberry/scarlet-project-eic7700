@@ -12,3 +12,4 @@ target/
 *.log
 screenlog.*
 .DS_Store
+__pycache__/

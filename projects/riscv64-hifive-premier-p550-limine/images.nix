@@ -1,7 +1,19 @@
 # The HiFive Premier P550 images, composed by scarlet-sdk's lib.mkImages
-# (nix/packages.nix). There is no storage driver yet, so the system runs from
-# the initramfs: without `root=`, init puts a tmpfs over it.
+# (nix/packages.nix). The system still runs from the initramfs: the ext2
+# rootfs goes into the image's second partition but is not mounted as root.
 s: {
+  rootfs = {
+    format = "ext2";
+    output = ".scarlet/images/rootfs-p550.ext2";
+    layers = [
+      s.scarlet.base
+      s.scarlet.cli-utils
+      s.packages.ushv
+      { kind = "copy"; source = "${s.packages.guests}/hello/hello.bin"; to = "/guests/hello.bin"; }
+      { kind = "copy"; source = "${s.packages.guests}/timer_test.bin"; to = "/guests/timer_test.bin"; }
+      { kind = "copy"; source = s.here + "/layers/initramfs"; to = "/"; }
+    ];
+  };
   initramfs = {
     format = "newc";
     output = ".scarlet/images/initramfs-p550.cpio";
@@ -28,7 +40,10 @@ s: {
   disk = {
     format = "gpt";
     output = ".scarlet/images/scarlet-p550.img";
-    deps = [ "boot" ];
-    partitions = [ { source = "boot"; name = "SCARLET_BOOT"; type = "efi-system"; } ];
+    deps = [ "boot" "rootfs" ];
+    partitions = [
+      { source = "boot"; name = "SCARLET_BOOT"; type = "efi-system"; }
+      { source = "rootfs"; name = "SCARLET_ROOT"; type = "linux-filesystem"; }
+    ];
   };
 }

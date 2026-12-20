@@ -11,6 +11,7 @@
 	};
 
 	clk: clock-controller@51828000 {
+		status = "okay";
 		compatible = "eswin,eic7700-clock";
 		reg = <0x0 0x51828000 0x0 0x300>;
 		clocks = <&xtal24m>;
@@ -21,6 +22,55 @@
 		compatible = "eswin,eic7700-reset";
 		reg = <0x0 0x51828300 0x0 0x200>;
 		#reset-cells = <1>;
+		status = "okay";
+	};
+
+	sd0: mmc@50460000 {
+		compatible = "eswin,eic7700-dwcmshc", "snps,dwcmshc-sdhci";
+		reg = <0x0 0x50460000 0x0 0x10000>;
+		clocks = <&clk 191>, <&clk 186>, <&clk 171>;
+		clock-names = "core", "bus", "config";
+		clock-frequency = <208000000>;
+		max-frequency = <208000000>;
+		resets = <&reset 73>, <&reset 76>, <&reset 87>, <&reset 91>;
+		interrupts = <81>;
+		bus-width = <4>;
+	};
+
+	usb0: usb@50480000 {
+		compatible = "eswin,eic7700-dwc3";
+		reg = <0x0 0x50480000 0x0 0x10000>;
+		resets = <&reset 84>;
+		status = "okay";
+	};
+
+	usb1: usb@50490000 {
+		compatible = "eswin,eic7700-dwc3";
+		reg = <0x0 0x50490000 0x0 0x10000>;
+		interrupts = <86>;
+		resets = <&reset 85>;
+		dr-mode = "host";
+		status = "okay";
+	};
+
+	eth0: ethernet@50400000 {
+		compatible = "eswin,eic7700-qos-eth", "snps,dwmac-5.50a";
+		reg = <0x0 0x50400000 0x0 0x10000>;
+		clocks = <&clk 193>, <&clk 186>, <&clk 171>;
+		clock-names = "tx", "bus", "config";
+		resets = <&reset 95>;
+		interrupts = <61>;
+		phy-mode = "rgmii-id";
+		rx-internal-delay-ps = <0>;
+		snps,axi-config = <&eth0_axi>;
+		status = "okay";
+
+		eth0_axi: axi-config {
+			snps,blen = <0 0 0 0 16 8 4>;
+			snps,rd_osr_lmt = <2>;
+			snps,wr_osr_lmt = <2>;
+			snps,lpi_en = <0>;
+		};
 	};
 
 	pwm0: pwm@50818000 {
