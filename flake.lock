@@ -558,17 +558,17 @@
         "yt-for-scarlet": "yt-for-scarlet"
       },
       "locked": {
-        "lastModified": 1797649129,
-        "narHash": "sha256-irEyxI0eY4WkkBsSjVjRAdy9bZLaK7DR3xo8EVWmtlE=",
+        "lastModified": 1797940508,
+        "narHash": "sha256-MMzx/v0RDG/th9Kb0GH/ajqOaaaMWJIEqQ1SVQmOT7g=",
         "owner": "petitstrawberry",
         "repo": "Scarlet",
-        "rev": "876f6cc2b93b0f94094216a56ff108430679bcc4",
+        "rev": "f5d0658832ba23ca530772f9cbe4c23b908a4ba1",
         "type": "github"
       },
       "original": {
         "owner": "petitstrawberry",
         "repo": "Scarlet",
-        "rev": "876f6cc2b93b0f94094216a56ff108430679bcc4",
+        "rev": "f5d0658832ba23ca530772f9cbe4c23b908a4ba1",
         "type": "github"
       }
     },
