@@ -22,8 +22,8 @@ let
   scarletGit = "https://github.com/petitstrawberry/Scarlet";
   # Changes the pinned Scarlet does not have yet: the fan's temperature samples
   # kept off the console (Scarlet #796), DMA cache maintenance through the
-  # CCache (#795), and timing-jitter entropy (its kernel part: the userspace
-  # comes from the unpatched input).
+  # CCache (#795), timing-jitter entropy (its kernel part: the userspace
+  # comes from the unpatched input), and ADMA2 on SDHCI 4.10/4.20 hosts.
   # Drop each patch once the pinned Scarlet has it.
   kernelSource = pkgs.applyPatches {
     name = "scarlet-source";
@@ -32,6 +32,7 @@ let
       ./quiet-thermal-samples.patch
       ./ccache-dma-maintenance.patch
       ./jitter-entropy.patch
+      ./sdhci-v4-adma2.patch
     ];
   };
   # The kernel and the userspace must come from one Scarlet.

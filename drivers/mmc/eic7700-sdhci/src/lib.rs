@@ -2,14 +2,14 @@
 
 //! ESWIN EIC7700 SD host controller binding.
 //!
-//! The generic Scarlet SDHCI host does the protocol and the PIO transfers.
+//! The generic Scarlet SDHCI host does the protocol and the transfers.
 //! This binding adds what the EIC7700 needs around it, as ESWIN's own
 //! driver (sdhci-of-eswin-sdio.c) does: it tells the HSP block that the
 //! clocks and the host voltage are stable, configures the pad PHY after
 //! every full reset, and makes the card clock with the core clock divider
-//! in the CRG, leaving the SDHCI divider at zero. ADMA is not enabled: the transfers it would start
-//! need the cache maintenance that other drivers need too, so the card is
-//! reached through the buffer register for now.
+//! in the CRG, leaving the SDHCI divider at zero. Data moves by ADMA2 through
+//! the host's bounce buffer, which the CCache keeps coherent; if the host
+//! cannot set ADMA2 up, it stays on the buffer register.
 
 extern crate alloc;
 
@@ -20,6 +20,7 @@ use scarlet::{
     device::{
         Device,
         clk::ClkHandle,
+        iommu::DmaContext,
         manager::{DeviceManager, DriverPriority},
         mmc::MmcBusWidth,
         platform::{
@@ -100,7 +101,19 @@ fn probe(device: &PlatformDeviceInfo) -> Result<(), &'static str> {
         mmio::write32(hsp + HSP_MSHC1_INT_STATUS, MSHC_INT_CLK_STABLE);
         mmio::write32(hsp + HSP_MSHC1_PWR_CTRL, MSHC_HOST_VAL_STABLE);
     }
-    let host = SdhciHost::new_with_base_clock_and_config(
+    // SAFETY: The SDHCI block is mapped above; these are read-only registers.
+    let (version, caps0, caps1) = unsafe {
+        (
+            mmio::read16(base + 0xfe),
+            mmio::read32(base + 0x40),
+            mmio::read32(base + 0x44),
+        )
+    };
+    println!(
+        "[eic7700-sdhci] version {:#06x} capabilities {:#010x} {:#010x}",
+        version, caps0, caps1
+    );
+    let mut host = SdhciHost::new_with_base_clock_and_config(
         base,
         false,
         CLK_200M,
@@ -111,6 +124,11 @@ fn probe(device: &PlatformDeviceInfo) -> Result<(), &'static str> {
             ..Default::default()
         },
     );
+    // The controller is not behind an IOMMU, and reaches all of memory.
+    match host.enable_adma2(&DmaContext::direct()) {
+        Ok(()) => println!("[eic7700-sdhci] ADMA2 enabled"),
+        Err(error) => println!("[eic7700-sdhci] {}; using PIO", error),
+    }
     let name: &'static str = "mmcblk0";
     let block = match MmcBlockDevice::probe_sd(
         name,
