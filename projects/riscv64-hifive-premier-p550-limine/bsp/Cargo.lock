@@ -346,6 +346,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scarlet-driver-eic7700-l3-cache"
+version = "0.1.0"
+dependencies = [
+ "scarlet",
+]
+
+[[package]]
 name = "scarlet-driver-eic7700-trng"
 version = "0.1.0"
 dependencies = [
@@ -362,6 +369,7 @@ dependencies = [
  "scarlet-driver-eic7700-dwc3",
  "scarlet-driver-eic7700-dwmac",
  "scarlet-driver-eic7700-fan",
+ "scarlet-driver-eic7700-l3-cache",
  "scarlet-driver-eic7700-sdhci",
  "scarlet-driver-eic7700-trng",
 ]

@@ -1,0 +1,11 @@
+[package]
+name = "scarlet-driver-eic7700-l3-cache"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-only"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+scarlet = { git = "https://github.com/petitstrawberry/Scarlet", rev = "f5d0658832ba23ca530772f9cbe4c23b908a4ba1", package = "scarlet", default-features = false }
