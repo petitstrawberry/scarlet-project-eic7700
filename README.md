@@ -37,6 +37,13 @@ one.
 `scarlet.toml`, the drivers' `Cargo.toml` and the flake's `scarlet` input name
 one Scarlet revision; move them together.
 
+Root has no password, and SSH takes none for root, so SSH lets in only the
+keys built into the image. They come from a file outside the repository:
+
+```sh
+P550_AUTHORIZED_KEYS=$HOME/.ssh/id_rsa.pub nix build --impure --accept-flake-config .#scarlet-image-p550
+```
+
 ## Boot
 
 Write the image to a microSD card or USB stick. The vendor U-Boot looks for a
@@ -68,6 +75,17 @@ image and logs in as root, and a kernel panic or a timeout makes it fail:
 
 ```sh
 tools/devboot.py /dev/cu.usbserial-102 --reset --run 'cat /dev/thermal'
+```
+
+### Over SSH
+
+The EFI system partition is mounted read-write at `/boot`, so a new kernel or
+initramfs goes into `/boot/boot` over SFTP and boots after a reset, without
+writing the card again:
+
+```sh
+nix build --accept-flake-config .#scarlet-kernel-p550
+sftp root@<board> <<< "put result/kernel.elf /boot/boot/kernel"
 ```
 
 ## License
