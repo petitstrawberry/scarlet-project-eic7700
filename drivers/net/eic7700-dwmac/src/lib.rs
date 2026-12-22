@@ -45,6 +45,9 @@ const DESC_SIZE: usize = 16;
 /// whole 64-byte line back, so the CPU only ever writes RX descriptors one
 /// full line at a time, once the DMA has finished with all four.
 const DESCS_PER_LINE: usize = 64 / DESC_SIZE;
+/// How long a send waits for the DMA to finish the other descriptors in a
+/// cache line: a few full frames at 10 Mbit/s.
+const TX_LINE_WAIT_US: u64 = 5_000;
 
 mod mac {
     pub const CONFIG: usize = 0x0000;
@@ -239,6 +242,16 @@ impl Dwmac {
             *self.tx_tail.lock() = (tail + 1) % TX_COUNT;
         }
     }
+    /// Whether the DMA still owns a descriptor other than `index` in the
+    /// cache line that holds `index`.
+    fn line_busy(&self, index: usize) -> bool {
+        let tail = *self.tx_tail.lock();
+        let pending = (index + TX_COUNT - tail) % TX_COUNT;
+        let first = index - index % DESCS_PER_LINE;
+        (first..first + DESCS_PER_LINE)
+            .filter(|&other| other != index)
+            .any(|other| (other + TX_COUNT - tail) % TX_COUNT < pending)
+    }
     /// Hands one cache line of RX descriptors, `first..first + DESCS_PER_LINE`,
     /// back to the DMA and moves the tail to the last of them.
     fn repost_rx_line(&self, first: usize) {
@@ -350,6 +363,19 @@ impl NetworkDevice for Dwmac {
                 head, tail
             );
             return Err("transmit ring full");
+        }
+        // The DMA is not coherent with the CPU's caches, and writing a
+        // descriptor writes back its whole cache line. A completion the DMA
+        // wrote to another descriptor in that line would be lost, and that
+        // descriptor would look busy for good. Wait for the line's other
+        // descriptors to complete before writing into it.
+        let deadline = scarlet::time::current_time() + TX_LINE_WAIT_US;
+        while self.line_busy(head) {
+            if scarlet::time::current_time() > deadline {
+                return Err("transmit descriptor line busy");
+            }
+            core::hint::spin_loop();
+            self.reclaim_tx();
         }
         let index = head;
         let at = self.tx_ring.buffers + index * BUFFER_SIZE;
