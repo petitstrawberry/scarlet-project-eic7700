@@ -51,7 +51,9 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 # Where a running console takes keys and repeats the board's output.
 SOCKET = os.path.join(ROOT, ".scarlet", "devboot.sock")
 
-SHELL = re.compile(rb"Enter 'exit' to quit")
+# The shell's greeting, or stemd's last word when kernel output has torn
+# the greeting apart.
+SHELL = re.compile(rb"Enter 'exit' to quit|stemd: All services launched")
 PANIC = re.compile(rb"(?i)kernel panic|panicked at")
 END = b"devboot-end"
 # Unlike the echo of the command that prints it, the mark starts a line.
