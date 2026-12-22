@@ -38,6 +38,17 @@
 		bus-width = <4>;
 	};
 
+	emmc0: mmc@50450000 {
+		compatible = "eswin,eic7700-dwcmshc", "snps,dwcmshc-sdhci";
+		reg = <0x0 0x50450000 0x0 0x10000>;
+		clocks = <&clk 190>, <&clk 186>, <&clk 171>;
+		clock-names = "core", "bus", "config";
+		resets = <&reset 72>, <&reset 75>, <&reset 88>, <&reset 92>;
+		interrupts = <79>;
+		bus-width = <8>;
+		non-removable;
+	};
+
 	usb0: usb@50480000 {
 		compatible = "eswin,eic7700-dwc3";
 		reg = <0x0 0x50480000 0x0 0x10000>;

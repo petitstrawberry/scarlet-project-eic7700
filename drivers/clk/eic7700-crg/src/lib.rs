@@ -37,6 +37,7 @@ const SYSCFG_CLK_SEL_XTAL: u32 = 1 << 0;
 const HSP_ACLK_CTRL: usize = 0x148;
 const HSP_CFG_CTRL: usize = 0x14c;
 const ETH0_CTRL: usize = 0x158;
+const MSHC0_CTRL: usize = 0x160;
 const MSHC1_CTRL: usize = 0x164;
 
 #[derive(Clone, Copy)]
@@ -79,6 +80,7 @@ const GATES: &[GateInfo] = &[
     gate(245, "pvt1-clk", LSP_CLK_EN1, 17, Rate::Pvt),
     gate(171, "hsp-cfg-clk", HSP_CFG_CTRL, 31, Rate::SysCfg),
     gate(186, "hsp-aclk", HSP_ACLK_CTRL, 31, Rate::Hsp),
+    gate(190, "emmc-core-clk", MSHC0_CTRL, 16, Rate::Sd),
     gate(191, "sd-core-clk", MSHC1_CTRL, 16, Rate::Sd),
     gate(193, "eth0-core-clk", ETH0_CTRL, 0, Rate::Eth),
     gate(202, "mailbox0-pclk", LSP_CLK_EN1, 0, Rate::SysCfg),
@@ -155,7 +157,7 @@ impl Clk for Gate {
             }
             Rate::Sd => {
                 // One-based divider at bits 15:4; zero means one here.
-                let control = self.block.read(MSHC1_CTRL);
+                let control = self.block.read(self.info.register);
                 let divider = u64::from((control >> 4) & 0xfff).max(1);
                 SPLL2_FOUT3_HZ / divider
             }
@@ -195,11 +197,15 @@ const RESETS: &[(u32, usize, u32)] = &[
     (114, 12, 1), // mailbox 1, SCPU to U84
     (136, 15, 0), // PWM
     (70, 7, 1),   // HSP configuration
+    (72, 7, 3),   // eMMC PHY
     (73, 7, 4),   // SD 0 PHY
+    (75, 7, 6),   // eMMC transfer
     (76, 7, 7),   // SD 0 transfer
     (84, 7, 15),  // USB 0
     (85, 7, 16),  // USB 1
+    (88, 7, 19),  // eMMC core
     (87, 7, 18),  // SD 0 core
+    (92, 7, 23),  // eMMC bus
     (91, 7, 22),  // SD 0 bus
     (95, 7, 26),  // Ethernet 0
 ];

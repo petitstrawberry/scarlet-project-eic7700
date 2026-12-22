@@ -1,6 +1,6 @@
 #![no_std]
 
-//! ESWIN EIC7700 SD host controller binding.
+//! ESWIN EIC7700 SD and eMMC host controller binding.
 //!
 //! The generic Scarlet SDHCI host does the protocol and the transfers.
 //! This binding adds what the EIC7700 needs around it, as ESWIN's own
@@ -40,17 +40,14 @@ use scarlet::{
     println, time, vm,
 };
 
-/// HSP CSR block and the two MSHC1 (SD slot) words in it.
+/// HSP CSR block, which holds two words per MSHC.
 const HSP_BASE: u64 = 0x5044_0000;
-const HSP_MSHC1_INT_STATUS: usize = 0x608;
-const HSP_MSHC1_PWR_CTRL: usize = 0x60c;
 /// Card, AXI, base and timer clock stable.
 const MSHC_INT_CLK_STABLE: u32 = (1 << 28) | (1 << 16) | (1 << 8) | 1;
 const MSHC_HOST_VAL_STABLE: u32 = 1;
 
 /// SYS_CRG and the MSHC1 core clock control word in it.
 const CRG_BASE: u64 = 0x5182_8000;
-const CRG_MSHC1_CORE_CLK: usize = 0x164;
 const CORE_CLK_SEL_208M: u32 = 1 << 0;
 const CORE_CLK_SEL_XTAL: u32 = 1 << 20;
 const CORE_CLK_DIVIDER_SHIFT: u32 = 4;
@@ -74,19 +71,56 @@ const PHY_SMPLDL_CNFG: usize = 0x320;
 const PHY_SMPLDL_DEFAULT: u8 = (1 << 4) | (2 << 2);
 const PHY_RSTN: u32 = 1 << 0;
 const PHY_UPDATE_DELAY_CODE: u8 = 1 << 4;
-/// 33 ohm drive strength (P and N) in PHY_CNFG bits 23:16.
-const PHY_DRIVE_33_OHM: u32 = 0xee << 16;
+/// The strobe pad of the eMMC slot.
+const PHY_STBPAD_CNFG: usize = 0x30a;
+/// The eMMC slot's EMMC_CTRL word; bit 0 marks the card as eMMC.
+const EMMC_CTRL: usize = 0x52c;
+const EMMC_CTRL_CARD_IS_EMMC: u32 = 1 << 0;
 const PHY_SLEW_2: u16 = (2 << 5) | (2 << 9);
 const PHY_PULL_UP: u16 = 1 << 3;
 const PHY_RXSEL_1: u16 = 1;
-/// The vendor board tree's delay_code for the SD slot.
-const PHY_DELAY_CODE: u8 = 0x55;
+/// What differs between the two MSHCs (values from ESWIN's drivers and the
+/// vendor board tree).
+struct Slot {
+    base: u64,
+    name: &'static str,
+    /// HSP words that tell the MSHC its clocks and host voltage are stable.
+    hsp_int_status: usize,
+    hsp_power: usize,
+    /// The core clock control word in the CRG.
+    crg_core_clock: usize,
+    /// PHY_CNFG drive strength (P and N, bits 23:16).
+    drive: u32,
+    delay_code: u8,
+    emmc: bool,
+}
+
+const SLOTS: [Slot; 2] = [
+    Slot {
+        base: 0x5046_0000,
+        name: "mmcblk0",
+        hsp_int_status: 0x608,
+        hsp_power: 0x60c,
+        crg_core_clock: 0x164,
+        drive: 0xee << 16,
+        delay_code: 0x55,
+        emmc: false,
+    },
+    Slot {
+        base: 0x5045_0000,
+        name: "mmcblk1",
+        hsp_int_status: 0x508,
+        hsp_power: 0x50c,
+        crg_core_clock: 0x160,
+        drive: 0x88 << 16,
+        delay_code: 0x17,
+        emmc: true,
+    },
+];
 
 /// SDHCI registers the UHS steps use.
 const PRESENT_STATE: usize = 0x24;
 const DAT_LEVEL_SHIFT: u32 = 20;
-const POWER_CONTROL: usize = 0x29;
-const POWER_3V3_ON: u8 = 0x0f;
 const HOST_CONTROL2: usize = 0x3e;
 const HOST_CONTROL2_1V8: u16 = 1 << 3;
 const HOST_CONTROL2_UHS_MODE: u16 = 0x7;
@@ -135,13 +169,17 @@ fn probe(device: &PlatformDeviceInfo) -> Result<(), &'static str> {
     if size < 0x100 {
         return Err("eic7700-sdhci: registers do not fit the memory resource");
     }
+    let slot = SLOTS
+        .iter()
+        .find(|slot| slot.base == memory.start)
+        .ok_or("eic7700-sdhci: not one of the SoC's two MSHCs")?;
     let base = vm::ioremap(memory.start, size)?;
     let hsp = vm::ioremap(HSP_BASE, 0x2000)?;
     let crg = vm::ioremap(CRG_BASE, 0x1000)?;
     // SAFETY: Both CSR blocks are mapped above and the offsets are inside.
     unsafe {
-        mmio::write32(hsp + HSP_MSHC1_INT_STATUS, MSHC_INT_CLK_STABLE);
-        mmio::write32(hsp + HSP_MSHC1_PWR_CTRL, MSHC_HOST_VAL_STABLE);
+        mmio::write32(hsp + slot.hsp_int_status, MSHC_INT_CLK_STABLE);
+        mmio::write32(hsp + slot.hsp_power, MSHC_HOST_VAL_STABLE);
     }
     // SAFETY: The SDHCI block is mapped above; these are read-only registers.
     let (version, caps0, caps1, control1, control2, clock) = unsafe {
@@ -155,7 +193,8 @@ fn probe(device: &PlatformDeviceInfo) -> Result<(), &'static str> {
         )
     };
     println!(
-        "[eic7700-sdhci] version {:#06x} capabilities {:#010x} {:#010x}; firmware left control {:#04x}/{:#06x} clock {:#06x} core clock {:#x}",
+        "[eic7700-sdhci] {}: version {:#06x} capabilities {:#010x} {:#010x}; firmware left control {:#04x}/{:#06x} clock {:#06x} core clock {:#x}",
+        slot.name,
         version,
         caps0,
         caps1,
@@ -163,11 +202,11 @@ fn probe(device: &PlatformDeviceInfo) -> Result<(), &'static str> {
         control2,
         clock,
         // SAFETY: `crg` is mapped above.
-        unsafe { mmio::read32(crg + CRG_MSHC1_CORE_CLK) }
+        unsafe { mmio::read32(crg + slot.crg_core_clock) }
     );
     let mut host = SdhciHost::new_with_base_clock_and_config(
         base,
-        false,
+        slot.emmc,
         CLK_200M,
         SdhciHostConfig {
             single_power_write: true,
@@ -181,21 +220,24 @@ fn probe(device: &PlatformDeviceInfo) -> Result<(), &'static str> {
         Ok(()) => println!("[eic7700-sdhci] ADMA2 enabled"),
         Err(error) => println!("[eic7700-sdhci] {}; using PIO", error),
     }
-    let name: &'static str = "mmcblk0";
-    let block = match MmcBlockDevice::probe_sd(
-        name,
-        Box::new(Wrapped {
-            host,
-            uhs_caps: caps1,
-            base,
-            crg,
-            _clocks: clocks,
-        }),
-        MmcBusWidth::Four,
-    ) {
+    let name = slot.name;
+    let wrapped = Box::new(Wrapped {
+        host,
+        slot,
+        uhs_caps: if slot.emmc { 0 } else { caps1 },
+        base,
+        crg,
+        _clocks: clocks,
+    });
+    let probed = if slot.emmc {
+        MmcBlockDevice::probe_with_bus_width(name, wrapped, MmcBusWidth::Eight)
+    } else {
+        MmcBlockDevice::probe_sd(name, wrapped, MmcBusWidth::Four)
+    };
+    let block = match probed {
         Ok(block) => block,
         Err(error) => {
-            println!("[eic7700-sdhci] no card: {}", error.as_str());
+            println!("[eic7700-sdhci] {}: no card: {}", name, error.as_str());
             vm::iounmap(base);
             return Err("eic7700-sdhci: no card");
         }
@@ -214,6 +256,7 @@ fn probe(device: &PlatformDeviceInfo) -> Result<(), &'static str> {
 
 struct Wrapped {
     host: SdhciHost,
+    slot: &'static Slot,
     /// CAPABILITIES_1, read at probe: bit 0 SDR50, bit 1 SDR104.
     uhs_caps: u32,
     base: usize,
@@ -235,18 +278,28 @@ impl Wrapped {
         let clock_was_on = self.card_clock_enabled();
         self.card_clock_off();
         let pad = PHY_SLEW_2 | PHY_PULL_UP | PHY_RXSEL_1;
+        let drive = self.slot.drive;
         // SAFETY: As in `card_clock_off`; these are the controller's PHY registers.
         unsafe {
-            mmio::write32(self.base + PHY_CNFG, PHY_DRIVE_33_OHM & !PHY_RSTN);
+            if self.slot.emmc {
+                let control = mmio::read32(self.base + EMMC_CTRL);
+                mmio::write32(self.base + EMMC_CTRL, control | EMMC_CTRL_CARD_IS_EMMC);
+            }
+            mmio::write32(self.base + PHY_CNFG, drive & !PHY_RSTN);
             mmio::write16(self.base + PHY_CMDPAD_CNFG, pad);
             mmio::write16(self.base + PHY_DATAPAD_CNFG, pad);
             mmio::write16(self.base + PHY_CLKPAD_CNFG, PHY_SLEW_2);
+            if self.slot.emmc {
+                mmio::write16(self.base + PHY_STBPAD_CNFG, PHY_SLEW_2 | PHY_RXSEL_1);
+            }
             time::udelay(2000);
             mmio::write16(self.base + PHY_RSTNPAD_CNFG, pad);
-            mmio::write32(self.base + PHY_CNFG, PHY_DRIVE_33_OHM | PHY_RSTN);
-            mmio::write8(self.base + PHY_SMPLDL_CNFG, PHY_SMPLDL_DEFAULT);
+            mmio::write32(self.base + PHY_CNFG, drive | PHY_RSTN);
+            if !self.slot.emmc {
+                mmio::write8(self.base + PHY_SMPLDL_CNFG, PHY_SMPLDL_DEFAULT);
+            }
             mmio::write8(self.base + PHY_SDCLKDL_CNFG, PHY_UPDATE_DELAY_CODE);
-            mmio::write8(self.base + PHY_SDCLKDL_DC, PHY_DELAY_CODE);
+            mmio::write8(self.base + PHY_SDCLKDL_DC, self.slot.delay_code);
             mmio::write8(self.base + PHY_SDCLKDL_CNFG, 0);
         }
         if clock_was_on {
@@ -269,7 +322,7 @@ impl Wrapped {
             div += 1;
         }
         let divide = div * 2;
-        let at = self.crg + CRG_MSHC1_CORE_CLK;
+        let at = self.crg + self.slot.crg_core_clock;
         // SAFETY: `crg` maps the clock controller for the driver's lifetime.
         unsafe {
             let mut value = mmio::read32(at) & !CORE_CLK_ENABLE;
@@ -400,7 +453,7 @@ impl Wrapped {
 
     /// Put back the untuned delay and phase.
     fn untune(&self) {
-        self.set_delay_code(PHY_DELAY_CODE);
+        self.set_delay_code(self.slot.delay_code);
         self.set_sample_phase(0);
     }
 }
@@ -408,8 +461,9 @@ impl Wrapped {
 impl scarlet::device::mmc::MmcHost for Wrapped {
     fn reset(&mut self) -> scarlet::device::mmc::MmcResult<()> {
         self.host.reset()?;
-        // Back to 3.3 V signalling, then cut the card's power long enough
-        // for a card left at 1.8 V to start over at 3.3 V.
+        // Back to untuned 3.3 V signalling. The power control register does
+        // not reach the card's supply on this board, so a card the firmware
+        // left at 1.8 V stays there; the card layer notices that.
         let control = self.read16(HOST_CONTROL2);
         self.write16(
             HOST_CONTROL2,
@@ -424,10 +478,6 @@ impl scarlet::device::mmc::MmcHost for Wrapped {
         // SAFETY: As above.
         unsafe { mmio::write32(self.base + AT_CTRL, at_ctrl & !AT_CTRL_SW_TUNE) };
         self.write16(AT_STAT, 0);
-        self.write8(POWER_CONTROL, 0);
-        time::udelay(10_000);
-        self.write8(POWER_CONTROL, POWER_3V3_ON);
-        time::udelay(10_000);
         self.configure_phy();
         Ok(())
     }
@@ -459,6 +509,9 @@ impl scarlet::device::mmc::MmcHost for Wrapped {
         result
     }
     fn sd_uhs_modes(&self) -> u8 {
+        if self.slot.emmc {
+            return 0;
+        }
         let caps = self.uhs_caps;
         let mut modes = 0b0011;
         if caps & 1 != 0 {
@@ -562,7 +615,7 @@ impl scarlet::device::mmc::MmcHost for Wrapped {
         true
     }
     fn is_removable(&self) -> bool {
-        true
+        !self.slot.emmc
     }
     fn max_blocks_per_transfer(&self) -> usize {
         self.host.max_blocks_per_transfer()
