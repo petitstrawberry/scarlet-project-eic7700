@@ -20,3 +20,4 @@ features = { usb = true, network = true, user-fpu = true, user-vector = false, h
 "scarlet-driver-eic7700-sdhci" = { path = "../../drivers/mmc/eic7700-sdhci", enabled = true }
 "scarlet-driver-eic7700-dwc3" = { path = "../../drivers/usb/eic7700-dwc3", enabled = true }
 "scarlet-driver-eic7700-dwmac" = { path = "../../drivers/net/eic7700-dwmac", enabled = true }
+"scarlet-driver-eic7700-trng" = { path = "../../drivers/random/eic7700-trng", enabled = true }

@@ -20,12 +20,19 @@ let
   projectDir = "/projects/${project}";
 
   scarletGit = "https://github.com/petitstrawberry/Scarlet";
-  # Keeps the fan's temperature samples off the console. Drop the patch once
-  # the pinned Scarlet has the change.
+  # Changes the pinned Scarlet does not have yet: the fan's temperature samples
+  # kept off the console (Scarlet #796), DMA cache maintenance through the
+  # CCache (#795), and timing-jitter entropy (its kernel part: the userspace
+  # comes from the unpatched input).
+  # Drop each patch once the pinned Scarlet has it.
   kernelSource = pkgs.applyPatches {
     name = "scarlet-source";
     src = scarlet;
-    patches = [ ./quiet-thermal-samples.patch ./ccache-dma-maintenance.patch ];
+    patches = [
+      ./quiet-thermal-samples.patch
+      ./ccache-dma-maintenance.patch
+      ./jitter-entropy.patch
+    ];
   };
   # The kernel and the userspace must come from one Scarlet.
   kernelRev = (lib.importTOML (root + "${projectDir}/scarlet.toml")).bsp.kernel.source.rev or null;

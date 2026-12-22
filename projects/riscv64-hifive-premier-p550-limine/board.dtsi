@@ -1,7 +1,8 @@
 /*
- * The fan and what it needs, which Linux's tree for the board does not have
- * yet. Clocks, resets and sensors follow Linux's bindings. The PWM and the fan
- * follow SiFive's kernel, plus `thermal-sensors`.
+ * Devices Linux's tree for the board does not have yet: the fan and what it
+ * needs, storage, USB, Ethernet and the mailbox to the security core. Clocks,
+ * resets and sensors follow Linux's bindings. The PWM and the fan follow
+ * SiFive's kernel, plus `thermal-sensors`; the mailbox follows ESWIN's.
  */
 &{/soc} {
 	xtal24m: oscillator {
@@ -112,5 +113,23 @@
 		pwms = <&pwm0 0 100000>;
 		pulses-per-revolution = <2>;
 		thermal-sensors = <&pvt0>, <&pvt1>;
+	};
+
+	/*
+	 * The mailbox to the security core (reg 0, U84 to SCPU) and back
+	 * (reg 1), as in ESWIN's tree; the TRNG service is reached through it.
+	 */
+	mailbox@50a00000 {
+		compatible = "eswin,win2030-mailbox";
+		reg = <0x0 0x50a00000 0x0 0x10000>,
+		      <0x0 0x50a10000 0x0 0x10000>;
+		interrupts = <117>;
+		#mbox-cells = <1>;
+		clocks = <&clk 202>, <&clk 203>;
+		clock-names = "pclk_mailbox_host", "pclk_mailbox_device";
+		resets = <&reset 113>, <&reset 114>;
+		reset-names = "rst", "rst_device";
+		lock-bit = <0x1>;
+		irq-bit = <0x2>;
 	};
 };

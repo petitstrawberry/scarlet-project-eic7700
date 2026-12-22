@@ -81,6 +81,8 @@ const GATES: &[GateInfo] = &[
     gate(186, "hsp-aclk", HSP_ACLK_CTRL, 31, Rate::Hsp),
     gate(191, "sd-core-clk", MSHC1_CTRL, 16, Rate::Sd),
     gate(193, "eth0-core-clk", ETH0_CTRL, 0, Rate::Eth),
+    gate(202, "mailbox0-pclk", LSP_CLK_EN1, 0, Rate::SysCfg),
+    gate(203, "mailbox1-pclk", LSP_CLK_EN1, 1, Rate::SysCfg),
 ];
 
 /// A register block whose words several lines share.
@@ -189,6 +191,8 @@ const RESETS: &[(u32, usize, u32)] = &[
     (110, 10, 0), // fan counter
     (111, 11, 0), // PVT 0
     (112, 11, 1), // PVT 1
+    (113, 12, 0), // mailbox 0, U84 to SCPU
+    (114, 12, 1), // mailbox 1, SCPU to U84
     (136, 15, 0), // PWM
     (70, 7, 1),   // HSP configuration
     (73, 7, 4),   // SD 0 PHY

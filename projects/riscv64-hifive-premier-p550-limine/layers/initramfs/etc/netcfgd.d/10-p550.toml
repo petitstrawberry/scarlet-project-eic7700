@@ -1,0 +1,7 @@
+# DHCP on the board's network answers about 20 s after the link comes up
+# (U-Boot needs 14 broadcasts as well). The default 3 x 1.5 s gives up first
+# and then waits 30 s; this keeps asking for 40 s instead.
+
+[network]
+dhcp_timeout_ms = 4000
+dhcp_attempts = 10
