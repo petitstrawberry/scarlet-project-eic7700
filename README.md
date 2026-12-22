@@ -14,10 +14,10 @@ toolchain, with the kernel's Linux, Android and xv6 ABIs. The board has no
 display driver yet, so the desktop has nothing to draw on.
 
 The root filesystem is the ext2 partition on the SD card (`mmcblk0p2`), so
-what is written there stays across a reboot. `tools/devboot.py` writes the whole
-image again when the image changes, which resets that partition too; with
-`--no-write` it leaves the card as it is. The serial
-console asks for a login: `root` with an empty password.
+what is written there stays across a reboot. `tools/devboot.py` writes that
+partition again only when the image's root filesystem changes, which resets
+it; with `--no-write` it leaves the card as it is. The serial console asks for
+a login: `root` with an empty password.
 
 The hypervisor is enabled. `ushv /guests/hello.bin` runs a small guest that
 prints one line and exits.
@@ -65,8 +65,16 @@ tools/devboot.py /dev/cu.usbserial-102
 ```
 
 Whenever U-Boot starts, it fetches the image over TFTP, writes it to the SD card
-and resets once more to boot it. An image it has already written is booted as it
-is. **It overwrites whatever card is in the SD slot.**
+and resets once more to boot it. It writes only the partition table and the
+partitions that changed since it last wrote the card, each one whole, so a new
+kernel costs the 80 MB EFI system partition and not the 1.6 GB root
+filesystem. `.scarlet/devboot-card.json` remembers what the card has;
+`--write-all` writes everything, for a new card. **It overwrites whatever card
+is in the SD slot.**
+
+When this machine's own TFTP server has the port, devboot hands it the files,
+at about 6 MB/s. Otherwise devboot serves them itself, several blocks before
+each acknowledgement.
 
 So build in one terminal and press Ctrl-T in the console. That power-cycles the
 SoC through the board's management controller, on the next serial port, even

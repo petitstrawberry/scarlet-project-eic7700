@@ -2,9 +2,11 @@
 """Serial console that puts the current image on the board at every reset.
 
 Keep an SD card in the board. When U-Boot starts, this stops its autoboot, has
-it fetch the image over TFTP, writes it to the SD card and resets. An image
-already written in this session is booted as it is. With --no-write it never
-writes the card, and U-Boot boots what the card has. The rest of the time this
+it fetch the image over TFTP, writes it to the SD card and resets. Only the
+partition table and the partitions that changed since devboot last wrote the
+card are written, each one whole; .scarlet/devboot-card.json remembers what
+the card has, and --write-all writes everything, for a new card. With
+--no-write it never writes the card, and U-Boot boots what the card has. The rest of the time this
 is a plain console. Ctrl-T power-cycles the SoC through the board's management
 controller, or turns it on if it is off, and Ctrl-] leaves.
 
@@ -16,6 +18,7 @@ so both can be used at once.
 import argparse
 import errno
 import hashlib
+import json
 import os
 import re
 import select
@@ -29,10 +32,19 @@ import time
 import tty
 
 BLOCK = 512
-# The backup partition table at the end of the disk, which nothing reads while
-# the primary one is intact.
-BACKUP_GPT = 33 * BLOCK
+# Where U-Boot loads each piece. U-Boot itself sits below 0xf0000000, so one
+# piece at a time stays well clear of it whatever the image's size.
 LOAD_ADDRESS = 0x90000000
+# A partition goes over in pieces of this size.
+CHUNK = 128 << 20
+# What TFTP asks for: the largest block an Ethernet frame holds unfragmented,
+# and as many blocks in flight before an acknowledgement (RFC 7440).
+TFTP_BLOCK = 1468
+TFTP_WINDOW = 32
+# How soon a window goes again when the client says it is behind.
+RESEND_GAP = 0.05
+# The slowest a piece goes over, in bytes a second, for how long to wait.
+SLOWEST_TRANSFER = 100_000
 # U-Boot's number for the SD slot. The eMMC is 0.
 SD_DEVICE = 1
 FILE_NAME = "scarlet.img"
@@ -42,7 +54,7 @@ SYSTEM_DIRECTORY = "scarlet"
 
 AUTOBOOT = re.compile(rb"Hit any key to stop autoboot")
 PROMPT = re.compile(rb"(?:^|[\r\n])=> $")
-WRITTEN = re.compile(rb"written-([0-9a-f]+)")
+WRITTEN = re.compile(rb"written-([0-9a-f]+)-([0-9a-f]+)")
 STEP_TIMEOUT = 120
 QUIT = b"\x1d"
 RESET = b"\x14"
@@ -50,6 +62,8 @@ RESET = b"\x14"
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 # Where a running console takes keys and repeats the board's output.
 SOCKET = os.path.join(ROOT, ".scarlet", "devboot.sock")
+# The hash of each region devboot wrote to the card last, kept across runs.
+CARD_RECORD = os.path.join(ROOT, ".scarlet", "devboot-card.json")
 
 # The console asks for a login; root has no password there.
 LOGIN = re.compile(rb"(?:^|[\r\n])login: ")
@@ -71,14 +85,75 @@ def say(text):
     sys.stdout.flush()
 
 
-def load_image(path):
-    """The image without the empty space at its end, in whole blocks."""
+class Region:
+    """A part of the disk image that is written whole: the partition table
+    or one partition. Each piece is (first block, block count, all zero)."""
+
+    def __init__(self, key, name, first, count, path):
+        self.key = key
+        self.name = name
+        self.path = path
+        self.pieces = []
+        digest = hashlib.sha256()
+        with open(path, "rb") as file:
+            file.seek(first * BLOCK)
+            for start in range(first, first + count, CHUNK // BLOCK):
+                blocks = min(CHUNK // BLOCK, first + count - start)
+                data = file.read(blocks * BLOCK)
+                if len(data) != blocks * BLOCK:
+                    raise ValueError(f"{path} ends inside {name}")
+                digest.update(data)
+                self.pieces.append((start, blocks, not data.strip(b"\0")))
+        self.digest = digest.hexdigest()
+
+    def read(self, start, blocks):
+        with open(self.path, "rb") as file:
+            file.seek(start * BLOCK)
+            return file.read(blocks * BLOCK)
+
+
+def image_regions(path):
+    """The partition table, from the protective MBR to the first partition,
+    then every partition. The backup table at the end is left out: nothing
+    reads it while the primary one is intact."""
     with open(path, "rb") as file:
-        data = file.read()
-    if data[BLOCK : BLOCK + 8] != b"EFI PART":
-        raise ValueError(f"{path} is not a GPT disk image")
-    data = data[:-BACKUP_GPT].rstrip(b"\0")
-    return data + bytes(-len(data) % BLOCK)
+        header = file.read(2 * BLOCK)[BLOCK:]
+        if header[:8] != b"EFI PART":
+            raise ValueError(f"{path} is not a GPT disk image")
+        entries_lba, count, entry_size = struct.unpack_from("<QII", header, 72)
+        file.seek(entries_lba * BLOCK)
+        table = file.read(count * entry_size)
+    partitions = []
+    for index in range(count):
+        entry = table[index * entry_size : (index + 1) * entry_size]
+        if entry[:16] == bytes(16):
+            continue
+        first, last = struct.unpack_from("<QQ", entry, 32)
+        name = entry[56:128].decode("utf-16-le").rstrip("\0") or f"partition {index + 1}"
+        partitions.append((index, first, last, name))
+    if not partitions:
+        raise ValueError(f"{path} has no partitions")
+    start = min(first for _, first, _, _ in partitions)
+    regions = [Region("table", "the partition table", 0, start, path)]
+    for index, first, last, name in sorted(partitions, key=lambda part: part[1]):
+        key = f"{index}:{first}:{last}"
+        regions.append(Region(key, name, first, last - first + 1, path))
+    return regions
+
+
+def card_record():
+    """What devboot last wrote to the card, region by region."""
+    try:
+        with open(CARD_RECORD) as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_card_record(record):
+    with open(CARD_RECORD + ".new", "w") as file:
+        json.dump(record, file)
+    os.replace(CARD_RECORD + ".new", CARD_RECORD)
 
 
 def open_serial(path):
@@ -199,40 +274,95 @@ class TftpServer(threading.Thread):
             transfer.settimeout(1)
             transfer.connect(client)
 
-            def deliver(packet, number):
-                """Send until the packet's number is acknowledged."""
-                for _ in range(10):
-                    transfer.send(packet)
-                    deadline = time.monotonic() + 1
-                    while time.monotonic() < deadline:
-                        try:
-                            reply = transfer.recv(2048)
-                        except socket.timeout:
-                            break
-                        if reply[:2] == b"\0\5":
-                            return False
-                        if reply[:4] == struct.pack("!HH", 4, number):
-                            return True
-                return False
+            def acknowledged(wait=1.0):
+                """The block number the client acknowledges next, or None
+                after `wait` seconds, or False on an error packet."""
+                deadline = time.monotonic() + wait
+                while True:
+                    left = max(0.0, deadline - time.monotonic())
+                    if not select.select([transfer], [], [], left)[0]:
+                        return None
+                    reply = transfer.recv(2048)
+                    if reply[:2] == b"\0\5":
+                        return False
+                    if reply[:2] == b"\0\4" and len(reply) >= 4:
+                        return struct.unpack("!H", reply[2:4])[0]
 
-            size = 512
+            size, window = 512, 1
             accepted = b""
             try:
                 if b"blksize" in options:
                     size = max(8, min(int(options[b"blksize"]), 1468))
                     accepted += b"blksize\0%d\0" % size
+                if b"windowsize" in options:
+                    window = max(1, min(int(options[b"windowsize"]), 64))
+                    accepted += b"windowsize\0%d\0" % window
                 if b"tsize" in options:
                     accepted += b"tsize\0%d\0" % len(data)
                 if b"timeout" in options:
                     accepted += b"timeout\0" + options[b"timeout"] + b"\0"
-                if accepted and not deliver(b"\0\6" + accepted, 0):
-                    return
-                # A block shorter than the rest, empty if need be, ends the file.
-                for index in range(len(data) // size + 1):
-                    number = (index + 1) & 0xFFFF
-                    block = data[index * size : (index + 1) * size]
-                    if not deliver(struct.pack("!HH", 3, number) + block, number):
+                if accepted:
+                    for _ in range(10):
+                        transfer.send(b"\0\6" + accepted)
+                        reply = acknowledged()
+                        if reply is False:
+                            return
+                        if reply == 0:
+                            break
+                    else:
                         return
+                # A block shorter than the rest, empty if need be, ends the file.
+                blocks = len(data) // size + 1
+                base = 0
+                silent = 0
+                sent_at = None
+                while base < blocks:
+                    end = min(base + window, blocks)
+                    if sent_at is None:
+                        for index in range(base, end):
+                            number = (index + 1) & 0xFFFF
+                            block = data[index * size : (index + 1) * size]
+                            transfer.send(struct.pack("!HH", 3, number) + block)
+                        sent_at = time.monotonic()
+                    reply = acknowledged()
+                    if reply is None:
+                        # Nothing for a second: the window, or its
+                        # acknowledgement, was lost.
+                        silent += 1
+                        if silent > 10:
+                            return
+                        sent_at = None
+                        continue
+                    silent = 0
+                    # An acknowledgement covers every block up to its number.
+                    # A client that misses a block acknowledges the one
+                    # before, once per block it then drops, so take the
+                    # furthest of those that have arrived.
+                    numbers = {(index + 1) & 0xFFFF: index + 1 for index in range(base, end)}
+                    done = base
+                    while reply is not None:
+                        if reply is False:
+                            return
+                        done = max(done, numbers.get(reply, base))
+                        reply = acknowledged(0)
+                    if done > base:
+                        base = done
+                        sent_at = None
+                        continue
+                    # The client is behind the window. U-Boot says so once;
+                    # another client may say so for every block it drops.
+                    # Let such a burst pass, then send the window again.
+                    left = RESEND_GAP - (time.monotonic() - sent_at)
+                    while left > 0:
+                        reply = acknowledged(left)
+                        if reply is None:
+                            break
+                        if reply is False:
+                            return
+                        done = max(done, numbers.get(reply, base))
+                        left = RESEND_GAP - (time.monotonic() - sent_at)
+                    base = done
+                    sent_at = None
             except (OSError, ValueError):
                 return
 
@@ -280,6 +410,9 @@ def connect():
 
 
 def tftp_server(port):
+    """devboot's own server, which sends blocks in windows, or the one this
+    machine already runs, when that has the port. U-Boot here cannot be
+    pointed at another port."""
     try:
         server = TftpServer(port)
     except OSError as error:
@@ -299,7 +432,6 @@ class Console:
         self.port = open_serial(arguments.port)
         self.log = open(arguments.log, "ab") if arguments.log else None
         self.recent = b""
-        self.written = None
         # The running step, as a generator that yields what it waits for.
         self.step = None
         self.waiting = None
@@ -331,8 +463,11 @@ class Console:
         """Type a command at U-Boot's prompt.
 
         U-Boot draws its console on the display too and loses input meanwhile,
-        so each character waits for the echo of the one before.
+        so each character waits for the echo of the one before. Whether the
+        command was typed: a damaged one is never run.
         """
+        # What the step waits for must come from this command.
+        self.recent = b""
         for _ in range(3):
             if all(self.echoed_after(byte) for byte in text.encode()):
                 break
@@ -340,47 +475,89 @@ class Console:
             self.type(b"\x03")
             self.echoed(b"=> ")
         else:
-            # Never run a damaged command; the step then times out.
             say("U-Boot loses the input")
-            return
+            return False
         self.recent = b""
         self.type(b"\r")
+        return True
 
     def echoed_after(self, byte):
         self.type(bytes([byte]))
         return self.echoed(bytes([byte]))
 
-    def update(self, digest, size):
-        """Steps that write the image. Each yields the output to wait for."""
+    def update(self, regions):
+        """Steps that write the regions. Each yields the output to wait for."""
         self.type(b" ")
         yield PROMPT
         if self.arguments.board_ip:
-            self.command(f"setenv ipaddr {self.arguments.board_ip}")
+            typed = self.command(f"setenv ipaddr {self.arguments.board_ip}")
         else:
-            self.command("setenv autoload no; dhcp")
-        yield PROMPT
-        # The variable keeps the echoed command from matching WRITTEN.
-        self.command(
-            f"tftpboot {LOAD_ADDRESS:#x} {self.arguments.host}:{self.server.name}"
-            f" && mmc dev {SD_DEVICE}"
-            f" && mmc write {LOAD_ADDRESS:#x} 0 {size // BLOCK:#x}"
-            " && echo written-${filesize}"
-        )
-        yield PROMPT
-        match = WRITTEN.search(self.recent)
-        if not match or int(match[1], 16) != size:
-            say("the image was not written; U-Boot's prompt is yours")
+            typed = self.command("setenv autoload no; dhcp")
+        if not typed:
             return
-        self.written = digest
+        yield PROMPT
+        if isinstance(self.server, TftpServer):
+            # Ask devboot's own server for windows of blocks.
+            settings = f"setenv tftpblocksize {TFTP_BLOCK}; setenv tftpwindowsize {TFTP_WINDOW}"
+        else:
+            # This machine's server sends a block per acknowledgement, and
+            # U-Boot waits out a window it never fills: ask for no windows.
+            settings = "setenv tftpwindowsize 1"
+        if not self.command(settings):
+            return
+        yield PROMPT
+        record = card_record()
+        for region in regions:
+            say(f"writing {region.name}")
+            # Until the last piece is in, the card holds neither the old
+            # region nor the new one.
+            record.pop(region.key, None)
+            save_card_record(record)
+            for start, blocks, zero in region.pieces:
+                size = blocks * BLOCK
+                # Every write names the SD card itself: U-Boot's current
+                # device is the eMMC, with the board's own system, until a
+                # switch succeeds.
+                write = f"mmc dev {SD_DEVICE} && mmc write {LOAD_ADDRESS:#x} {start:#x} {blocks:#x}"
+                # The mark holds the piece's first block and the size U-Boot
+                # handled; a variable keeps the echoed command from matching.
+                mark = f"echo written-{start:x}-${{filesize}}"
+                if zero:
+                    # Nothing to send: U-Boot fills the memory itself.
+                    line = f"mw.b {LOAD_ADDRESS:#x} 0 {size:#x} && {write} && setenv filesize {size:x} && {mark}"
+                else:
+                    self.server.publish(region.read(start, blocks))
+                    line = (
+                        f"tftpboot {LOAD_ADDRESS:#x} {self.arguments.host}:{self.server.name}"
+                        f" && {write} && {mark}"
+                    )
+                if not self.command(line):
+                    say(f"{region.name} was not written; U-Boot's prompt is yours")
+                    return
+                # Even this machine's own TFTP server, which sends a block
+                # per acknowledgement, keeps above this rate.
+                yield PROMPT, max(STEP_TIMEOUT, size / SLOWEST_TRANSFER)
+                match = WRITTEN.search(self.recent)
+                if not match or int(match[1], 16) != start or int(match[2], 16) != size:
+                    say(f"{region.name} was not written; U-Boot's prompt is yours")
+                    return
+            record[region.key] = region.digest
+            save_card_record(record)
         # Booting from here leaves Limine unable to tell which disk it came
         # from. After a reset the board boots the card as it always does.
         say("written, resetting")
         self.command("reset")
 
     def advance(self):
+        """Run the step to what it waits for next: a pattern, or a pattern
+        and the seconds it may take."""
         try:
-            self.waiting = next(self.step)
-            self.deadline = time.monotonic() + STEP_TIMEOUT
+            waiting = next(self.step)
+            timeout = STEP_TIMEOUT
+            if isinstance(waiting, tuple):
+                waiting, timeout = waiting
+            self.waiting = waiting
+            self.deadline = time.monotonic() + timeout
         except StopIteration:
             self.step = self.waiting = None
 
@@ -389,17 +566,30 @@ class Console:
         if self.arguments.no_write:
             return
         try:
-            data = load_image(self.arguments.image)
+            regions = image_regions(self.arguments.image)
         except (OSError, ValueError) as error:
             say(f"{error}; booting what the card has")
             return
-        digest = hashlib.sha256(data).digest()
-        if digest == self.written:
+        record = {} if self.arguments.write_all else card_record()
+        # Everything once, for a new card; then only what changes.
+        self.arguments.write_all = False
+        # A partition's key holds where it lies, so one the new table moves
+        # no longer matches and is written again; forget the ones that are
+        # gone. The table itself changes with every build, as its GUIDs do.
+        keys = {region.key for region in regions}
+        record = {key: digest for key, digest in record.items() if key in keys}
+        save_card_record(record)
+        stale = [region for region in regions if record.get(region.key) != region.digest]
+        if not stale:
             say("the card has the current image")
             return
-        say(f"sending {len(data) / 1e6:.1f} MB from {self.arguments.host}")
-        self.server.publish(data)
-        self.step = self.update(digest, len(data))
+        pieces = [piece for region in stale for piece in region.pieces]
+        sent = sum(blocks for _, blocks, zero in pieces if not zero) * BLOCK
+        say(
+            f"writing {', '.join(region.name for region in stale)}:"
+            f" {sent / 1e6:.1f} MB from {self.arguments.host}"
+        )
+        self.step = self.update(stale)
         self.advance()
 
     def show(self, data):
@@ -567,6 +757,8 @@ def run_commands(arguments):
                 command += [f"--{name.replace('_', '-')}", str(value)]
         if arguments.no_write:
             command.append("--no-write")
+        if arguments.write_all:
+            command.append("--write-all")
         helper = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL
         )
@@ -657,6 +849,11 @@ def main():
         type=float,
         default=240,
         help="seconds for --run to wait for the shell after --reset (240)",
+    )
+    parser.add_argument(
+        "--write-all",
+        action="store_true",
+        help="write every partition at the next reset, as for a new card",
     )
     parser.add_argument("--log", help="append the console output to this file")
     parser.add_argument("--tftp-port", type=int, default=69, help=argparse.SUPPRESS)
