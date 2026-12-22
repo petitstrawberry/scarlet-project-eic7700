@@ -23,7 +23,8 @@ let
   # Changes the pinned Scarlet does not have yet: the fan's temperature samples
   # kept off the console (Scarlet #796), DMA cache maintenance through the
   # CCache (#795), timing-jitter entropy (its kernel part: the userspace
-  # comes from the unpatched input), and ADMA2 on SDHCI 4.10/4.20 hosts.
+  # comes from the unpatched input), ADMA2 on SDHCI 4.10/4.20 hosts, and UHS
+  # for an SD card the firmware left at 1.8 V.
   # Drop each patch once the pinned Scarlet has it.
   kernelSource = pkgs.applyPatches {
     name = "scarlet-source";
@@ -33,6 +34,7 @@ let
       ./ccache-dma-maintenance.patch
       ./jitter-entropy.patch
       ./sdhci-v4-adma2.patch
+      ./sd-card-already-1v8.patch
     ];
   };
   # The kernel and the userspace must come from one Scarlet.

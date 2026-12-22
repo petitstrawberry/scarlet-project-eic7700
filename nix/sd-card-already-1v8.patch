@@ -1,0 +1,69 @@
+diff --git a/kernel/src/device/mmc/mod.rs b/kernel/src/device/mmc/mod.rs
+index 455009e02..c1b552e6b 100644
+--- a/kernel/src/device/mmc/mod.rs
++++ b/kernel/src/device/mmc/mod.rs
+@@ -327,6 +327,15 @@ pub trait MmcHost: Send {
+         Err(MmcError::Unsupported)
+     }
+ 
++    /// Move the host to 1.8 V signalling for a card that is already there
++    /// and so must not get CMD11: firmware switched it, and a reset that
++    /// cannot cut its power left it at 1.8 V, so it answered ACMD41 without
++    /// S18A. Called only when the card's CMD6 status reports UHS-I modes,
++    /// which a card does only at 1.8 V.
++    fn set_signal_voltage_1v8(&mut self) -> MmcResult<()> {
++        Err(MmcError::Unsupported)
++    }
++
+     /// Tune and validate the SD CMD19 reference pattern at the current clock.
+     fn execute_sd_tuning(&mut self) -> MmcResult<()> {
+         Err(MmcError::Unsupported)
+diff --git a/kernel/src/drivers/mmc/sd.rs b/kernel/src/drivers/mmc/sd.rs
+index 560b3a280..4e698ea7f 100644
+--- a/kernel/src/drivers/mmc/sd.rs
++++ b/kernel/src/drivers/mmc/sd.rs
+@@ -84,6 +84,12 @@ fn enable_high_speed(host: &mut dyn MmcHost) -> MmcResult<()> {
+     Ok(())
+ }
+ 
++/// Whether the card already signals at 1.8 V. At 3.3 V a card offers no
++/// SDR50, SDR104 or DDR50 in CMD6 function group 1.
++fn card_signals_at_1v8(host: &mut dyn MmcHost) -> bool {
++    switch_status(host, 0x00ff_ffff).is_ok_and(|status| status[13] & 0x1c != 0)
++}
++
+ fn enable_uhs(host: &mut dyn MmcHost) -> MmcResult<&'static str> {
+     let status = switch_status(host, 0x00ff_ffff)?;
+     let supported = status[13] & host.sd_uhs_modes();
+@@ -172,7 +178,7 @@ fn initialize_sd_mode(
+         return Err(MmcError::Unsupported);
+     }
+     let high_capacity = version2 && ocr & (1 << 30) != 0;
+-    let uhs = request_uhs && high_capacity && ocr & (1 << 24) != 0;
++    let mut uhs = request_uhs && high_capacity && ocr & (1 << 24) != 0;
+     if uhs {
+         check_r1(command(host, 11, 0, MmcResponseType::R1)?.word(0))?;
+         host.switch_signal_voltage_1v8()?;
+@@ -209,6 +215,9 @@ fn initialize_sd_mode(
+         check_r1(command(host, 6, 2, MmcResponseType::R1)?.word(0))?;
+         host.set_bus_width(MmcBusWidth::Four)?;
+     }
++    if request_uhs && high_capacity && !uhs && card_signals_at_1v8(host) {
++        uhs = host.set_signal_voltage_1v8().is_ok();
++    }
+     host.set_clock(25_000_000)?;
+     let timing = if uhs {
+         enable_uhs(host)?
+@@ -336,6 +345,12 @@ mod tests {
+         assert!(host.tuned);
+     }
+     #[test_case]
++    fn uhs_modes_in_cmd6_status_mean_the_card_is_at_1v8() {
++        let mut host = timing_host(false);
++        assert!(super::card_signals_at_1v8(&mut host));
++        assert_eq!(host.commands.as_slice(), &[0x00ff_ffff]);
++    }
++    #[test_case]
+     fn rejected_uhs_mode_does_not_raise_host_clock() {
+         let mut host = timing_host(true);
+         assert!(super::enable_uhs(&mut host).is_err());
