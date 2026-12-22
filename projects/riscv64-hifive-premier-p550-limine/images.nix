@@ -28,10 +28,10 @@ in
     console-root = true;
     format = "ext2";
     output = ".scarlet/images/rootfs-p550.ext2";
+    # What the full RISC-V 64 image has on its root: the desktop, Buildroot's
+    # Linux userspace, the experimental applications and the Rust toolchain.
     layers = [
-      s.scarlet.base
-      s.scarlet.cli-utils
-      s.packages.ushv
+      s.scarlet.full-buildroot
       { kind = "copy"; source = "${s.packages.guests}/hello/hello.bin"; to = "/guests/hello.bin"; }
       { kind = "copy"; source = "${s.packages.guests}/timer_test.bin"; to = "/guests/timer_test.bin"; }
       { kind = "copy"; source = s.here + "/layers/initramfs"; to = "/"; }
@@ -42,6 +42,7 @@ in
     format = "newc";
     output = ".scarlet/images/initramfs-p550.cpio";
     layers = [
+      s.scarlet.sgfx-native
       s.scarlet.base
       s.scarlet.cli-utils
       s.packages.ushv

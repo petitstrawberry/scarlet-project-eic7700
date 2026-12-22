@@ -8,6 +8,11 @@ EIC7700 SoC (four SiFive P550 cores).
 | --- | --- | --- |
 | SiFive HiFive Premier P550 | `projects/riscv64-hifive-premier-p550-limine` | Boots to a shell on the serial console; Ethernet, USB host and the SD card work |
 
+The image has what Scarlet's full RISC-V 64 image has: the desktop,
+Buildroot's Linux userspace, the experimental applications and the Rust
+toolchain, with the kernel's Linux, Android and xv6 ABIs. The board has no
+display driver yet, so the desktop has nothing to draw on.
+
 The root filesystem is the ext2 partition on the SD card (`mmcblk0p2`), so
 what is written there stays across a reboot. `tools/devboot.py` writes the whole
 image again when the image changes, which resets that partition too; with
