@@ -51,9 +51,15 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 # Where a running console takes keys and repeats the board's output.
 SOCKET = os.path.join(ROOT, ".scarlet", "devboot.sock")
 
-# The shell's greeting, or stemd's last word when kernel output has torn
-# the greeting apart.
-SHELL = re.compile(rb"Enter 'exit' to quit|stemd: All services launched")
+# The console asks for a login; root has no password there.
+LOGIN = re.compile(rb"(?:^|[\r\n])login: ")
+PASSWORD = re.compile(rb"Password: ")
+INCORRECT = re.compile(rb"Login incorrect")
+# The shell's greeting, or its prompt when other output has torn the greeting
+# apart.
+SHELL = re.compile(rb"Enter 'exit' to quit|[\r\n]root# ")
+# A line that starts with the shell's prompt, root's or a user's.
+PROMPT_LINE = re.compile(r"^(?:[a-z_][a-z0-9_-]*)?[#$] ")
 PANIC = re.compile(rb"(?i)kernel panic|panicked at")
 END = b"devboot-end"
 # Unlike the echo of the command that prints it, the mark starts a line.
@@ -518,6 +524,16 @@ class Shell:
                 poke_at = now + 5
             self.read(0.2)
 
+    def log_in(self):
+        """Log in as root, who has no password on the console."""
+        self.output = b""
+        self.connection.sendall(b"root\r")
+        self.wait(PASSWORD, STEP_TIMEOUT)
+        self.connection.sendall(b"\r")
+        self.wait(re.compile(SHELL.pattern + rb"|" + INCORRECT.pattern), STEP_TIMEOUT)
+        if INCORRECT.search(self.output):
+            raise RuntimeError("the console refused root without a password")
+
     def read(self, timeout):
         if select.select([self.connection], [], [], timeout)[0]:
             data = self.connection.recv(65536)
@@ -531,7 +547,7 @@ class Shell:
         text = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", self.output).decode("utf-8", "replace")
         for line in re.split(r"[\r\n]+", text):
             # The shell redraws the line for every key; keep the last one.
-            if lines and lines[-1].startswith("# ") and line.startswith(lines[-1]):
+            if lines and PROMPT_LINE.match(lines[-1]) and line.startswith(lines[-1]):
                 lines.pop()
             if END.decode() not in line:
                 lines.append(line)
@@ -570,9 +586,10 @@ def run_commands(arguments):
     try:
         if arguments.reset:
             connection.sendall(RESET)
-            shell.wait(SHELL, arguments.boot_timeout)
-            # What the services print would mix with the commands.
+            shell.wait(LOGIN, arguments.boot_timeout)
+            # What the services print would mix with the name.
             time.sleep(2)
+            shell.log_in()
         for line in arguments.run:
             if not arguments.reset:
                 shell.output = b""

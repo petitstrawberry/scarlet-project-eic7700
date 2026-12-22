@@ -3,6 +3,8 @@
 # second partition, which the SD driver exposes as mmcblk0p2.
 s: {
   rootfs = {
+    # root without a password, for the serial console only.
+    console-root = true;
     format = "ext2";
     output = ".scarlet/images/rootfs-p550.ext2";
     layers = [

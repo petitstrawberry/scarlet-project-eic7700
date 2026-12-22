@@ -12,7 +12,7 @@ The root filesystem is the ext2 partition on the SD card (`mmcblk0p2`), so
 what is written there stays across a reboot. `tools/devboot.py` writes the whole
 image again when the image changes, which resets that partition too; with
 `--no-write` it leaves the card as it is. The serial
-console is a root shell without a login.
+console asks for a login: `root` with an empty password.
 
 The hypervisor is enabled. `ushv /guests/hello.bin` runs a small guest that
 prints one line and exits.
@@ -64,7 +64,7 @@ console of the first.
 
 For scripts, `--run` runs a line in the board's shell and prints the output. It
 shares the console that is open. With `--reset` it first boots the current
-image, and a kernel panic or a timeout makes it fail:
+image and logs in as root, and a kernel panic or a timeout makes it fail:
 
 ```sh
 tools/devboot.py /dev/cu.usbserial-102 --reset --run 'cat /dev/thermal'

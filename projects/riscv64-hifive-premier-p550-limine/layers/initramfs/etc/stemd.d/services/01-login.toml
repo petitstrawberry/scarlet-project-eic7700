@@ -1,9 +1,0 @@
-# The serial console runs a shell, not login: tools/devboot.py drives it
-# with --run and expects a shell prompt.
-# Stem Daemon Configuration File
-# Services are launched in dependency order
-
-[service.login]
-exec = "/bin/sh"
-depends = []
-tty = "/dev/tty0"
