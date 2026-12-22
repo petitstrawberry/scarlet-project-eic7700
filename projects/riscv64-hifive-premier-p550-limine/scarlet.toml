@@ -9,7 +9,7 @@ package = "scarlet"
 
 [bsp.kernel]
 # The flake's scarlet input and the drivers must name this revision too.
-source = { git = "https://github.com/petitstrawberry/Scarlet", rev = "f5d0658832ba23ca530772f9cbe4c23b908a4ba1" }
+source = { git = "https://github.com/petitstrawberry/Scarlet", rev = "8a8691307befaed11c3e2d672a5febc979c30000" }
 # The P550 cores have no vector extension.
 features = { usb = true, network = true, user-fpu = true, user-vector = false, hypervisor = true, limine = true, sync-debug = false }
 

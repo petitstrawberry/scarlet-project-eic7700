@@ -12,7 +12,7 @@
     # The Scarlet revision the kernel and userspace come from; it must match
     # the revision the projects and drivers pin. The SDK, toolchain and
     # package set are Scarlet's own, so its cached builds are reused.
-    scarlet.url = "github:petitstrawberry/Scarlet/f5d0658832ba23ca530772f9cbe4c23b908a4ba1";
+    scarlet.url = "github:petitstrawberry/Scarlet/8a8691307befaed11c3e2d672a5febc979c30000";
     nixpkgs.follows = "scarlet/nixpkgs";
     scarlet-rust-toolchain.follows = "scarlet/scarlet-rust-toolchain";
     scarlet-sdk.follows = "scarlet/scarlet-sdk";

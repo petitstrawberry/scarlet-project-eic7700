@@ -558,17 +558,17 @@
         "yt-for-scarlet": "yt-for-scarlet"
       },
       "locked": {
-        "lastModified": 1797940508,
-        "narHash": "sha256-MMzx/v0RDG/th9Kb0GH/ajqOaaaMWJIEqQ1SVQmOT7g=",
+        "lastModified": 1797948708,
+        "narHash": "sha256-59NnKGtaWFMoY676hz2r5tr+oWoIy3ezHfZUibX4amI=",
         "owner": "petitstrawberry",
         "repo": "Scarlet",
-        "rev": "f5d0658832ba23ca530772f9cbe4c23b908a4ba1",
+        "rev": "8a8691307befaed11c3e2d672a5febc979c30000",
         "type": "github"
       },
       "original": {
         "owner": "petitstrawberry",
         "repo": "Scarlet",
-        "rev": "f5d0658832ba23ca530772f9cbe4c23b908a4ba1",
+        "rev": "8a8691307befaed11c3e2d672a5febc979c30000",
         "type": "github"
       }
     },
@@ -721,17 +721,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1797434083,
-        "narHash": "sha256-VMvtxVnHShaHDvf7AVJGx+NM4MZxDXpd+LdYi2Pi3vg=",
+        "lastModified": 1797940542,
+        "narHash": "sha256-e1RR8PURa07scetrKiNhN63JkRUtl1ro3jX1GGn91oo=",
         "owner": "petitstrawberry",
         "repo": "scarlet-sdk",
-        "rev": "7bd2ceee3e54dead1d35cded1af7172f83c102b5",
+        "rev": "ee880da911c53bf572dadeadbe2becd1bc1700d7",
         "type": "github"
       },
       "original": {
         "owner": "petitstrawberry",
         "repo": "scarlet-sdk",
-        "rev": "7bd2ceee3e54dead1d35cded1af7172f83c102b5",
+        "rev": "ee880da911c53bf572dadeadbe2becd1bc1700d7",
         "type": "github"
       }
     },
