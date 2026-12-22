@@ -8,21 +8,6 @@ EIC7700 SoC (four SiFive P550 cores).
 | --- | --- | --- |
 | SiFive HiFive Premier P550 | `projects/riscv64-hifive-premier-p550-limine` | Boots to a shell on the serial console; Ethernet, USB host and the SD card work |
 
-## Layout
-
-- `projects/` holds one project per board: the BSP, `scarlet.toml` and `images.nix`.
-- `drivers/` holds the SoC's driver crates, shared by the boards.
-  - `uart/dw-apb-uart`: the Synopsys DesignWare UART, with interrupt-driven input.
-  - `clk/eic7700-crg`: the clock gates and resets the other drivers use.
-  - `thermal/eic7700-fan`: the temperature sensors, the fan's PWM and its
-    tachometer. `cat /dev/thermal` shows the temperature and the fan speed.
-  - `net/eic7700-dwmac`: the Synopsys DWC Ethernet QoS MAC (eth0) with its
-    RTL8211F PHY. It takes an address over DHCP at boot.
-  - `mmc/eic7700-sdhci`: the SD card slot, through Scarlet's SDHCI host with
-    PIO transfers. The card shows up as `mmcblk0`.
-  - `usb/eic7700-dwc3`: the USB 3 controllers as xHCI hosts.
-  - `phy/rtl8211f`: a placeholder for the Ethernet PHY.
-
 The root filesystem is the ext2 partition on the SD card (`mmcblk0p2`), so
 what is written there stays across a reboot. `tools/devboot.py` writes the whole
 image again when the image changes, which resets that partition too; with
@@ -44,8 +29,8 @@ root filesystem. `scarlet-boot-p550` is that
 partition alone, and `scarlet-kernel-p550` the kernel.
 
 The device tree is Linux's, built from a pinned mainline revision, with the
-`riscv,isa` strings Limine needs and the project's `board.dtsi` added: the fan,
-the SD slot, USB and Ethernet, which mainline does not describe. ESWIN's U-Boot
+`riscv,isa` strings Limine needs and the project's `board.dtsi` added, for the
+devices mainline does not describe. ESWIN's U-Boot
 tree describes the UART without its interrupt, so Limine passes the kernel this
 one.
 
